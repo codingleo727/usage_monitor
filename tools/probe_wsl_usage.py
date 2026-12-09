@@ -6,16 +6,19 @@ import queue
 import subprocess
 import threading
 import time
+import sys
+from pathlib import Path
+
+# Allow running from a clone without installing the GUI package.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from usage_monitor.config import WslConfig, add_connection_arguments  # noqa: E402
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--distro", default="Ubuntu")
-    parser.add_argument("--user", default="leowe")
-    parser.add_argument("--codex-path", default="/home/leowe/.local/bin/codex")
+    add_connection_arguments(parser)
     args = parser.parse_args()
-    command = ["wsl.exe", "-d", args.distro, "-u", args.user, "--exec",
-               args.codex_path, "app-server", "--listen", "stdio://"]
+    command = WslConfig(args.distro, args.user, args.codex_path).command()
     process = None
     messages = queue.Queue()
 

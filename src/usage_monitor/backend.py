@@ -1,22 +1,10 @@
 """Asynchronous JSON protocol client; no blocking waits during monitoring."""
 
 import json
-from dataclasses import dataclass
 
 from PyQt6.QtCore import QObject, QProcess, QTimer, pyqtSignal
 
 from .usage import UsageError, parse_usage
-
-
-@dataclass(frozen=True)
-class WslConfig:
-    distro: str = "Ubuntu"
-    user: str = "leowe"
-    codex_path: str = "/home/leowe/.local/bin/codex"
-
-    def command(self) -> list[str]:
-        return ["wsl.exe", "-d", self.distro, "-u", self.user, "--exec",
-                self.codex_path, "app-server", "--listen", "stdio://"]
 
 
 class UsageClient(QObject):

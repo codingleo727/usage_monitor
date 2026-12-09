@@ -15,7 +15,8 @@ if HAS_QT:
     from PyQt6.QtWidgets import QApplication, QSystemTrayIcon
 
     from usage_monitor.app import REFRESH_MS, MonitorWindow
-    from usage_monitor.backend import UsageClient, WslConfig
+    from usage_monitor.backend import UsageClient
+    from usage_monitor.config import WslConfig
     from usage_monitor.usage import Usage
 
     class FakeClient(QObject):

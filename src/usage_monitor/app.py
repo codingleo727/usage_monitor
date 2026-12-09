@@ -10,7 +10,8 @@ from PyQt6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from .backend import UsageClient, WslConfig
+from .backend import UsageClient
+from .config import WslConfig, add_connection_arguments
 from .usage import UsageState
 
 REFRESH_MS = 5 * 60 * 1000
@@ -159,9 +160,7 @@ class MonitorWindow(QMainWindow):
 
 def main():
     parser = argparse.ArgumentParser(description="Monitor consumed Codex usage from WSL.")
-    parser.add_argument("--distro", default="Ubuntu")
-    parser.add_argument("--user", default="leowe")
-    parser.add_argument("--codex-path", default="/home/leowe/.local/bin/codex")
+    add_connection_arguments(parser)
     args = parser.parse_args()
     app = QApplication([sys.argv[0]])
     app.setApplicationName("Codex Usage Monitor")
