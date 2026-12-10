@@ -72,6 +72,10 @@ It accepts the same optional connection overrides as the app.
 ### Launch the app
 
 ```powershell
+cd \\wsl.localhost\Ubuntu\home\your-linux-user\usage_monitor_path
+```
+
+```powershell
 .\.venv\Scripts\python.exe -m usage_monitor
 ```
 
