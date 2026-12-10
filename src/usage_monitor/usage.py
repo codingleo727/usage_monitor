@@ -13,6 +13,8 @@ class UsageError(ValueError):
 class Usage:
     five_hour: float
     weekly: float
+    five_hour_resets_at: float | None = None
+    weekly_resets_at: float | None = None
 
 
 def parse_usage(result: object) -> Usage:
@@ -28,6 +30,7 @@ def parse_usage(result: object) -> Usage:
     if not isinstance(bucket, dict) or bucket.get("limitId") not in (None, "codex"):
         raise UsageError("Codex usage is unavailable for this account.")
     windows = {}
+    resets = {}
     for name in ("primary", "secondary"):
         window = bucket.get(name)
         if window is None:
@@ -43,9 +46,14 @@ def parse_usage(result: object) -> Usage:
         if duration in windows:
             raise UsageError("Duplicate usage window.")
         windows[duration] = float(value)
+        reset = window.get("resetsAt")
+        resets[duration] = (
+            float(reset) if type(reset) in (int, float) and 0 < reset < 10**12
+            and math.isfinite(reset) else None
+        )
     if 300 not in windows or 10080 not in windows:
         raise UsageError("Both usage windows are not currently available.")
-    return Usage(windows[300], windows[10080])
+    return Usage(windows[300], windows[10080], resets[300], resets[10080])
 
 
 @dataclass
@@ -61,3 +69,20 @@ class UsageState:
 
     def fail(self, message: str):
         self.error = message
+
+
+def reset_countdown(resets_at: float | None, now: float) -> str:
+    """Format a server reset timestamp without assuming usage has reset."""
+    if resets_at is None:
+        return "unknown"
+    seconds = max(0, math.ceil(resets_at - now))
+    days, seconds = divmod(seconds, 86400)
+    hours, seconds = divmod(seconds, 3600)
+    minutes, seconds = divmod(seconds, 60)
+    if days:
+        return f"{days}d {hours}h {minutes}m"
+    if hours:
+        return f"{hours}h {minutes}m"
+    if minutes:
+        return f"{minutes}m {seconds}s"
+    return f"{seconds}s"

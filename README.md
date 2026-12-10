@@ -93,10 +93,17 @@ or automatic launch at login.
 
 ## Behavior
 
-- Two bars display `5-hour usage - ??%` and `Weekly usage - ??%`, replacing `??`
+- Two bars display `5-hour usage (Resets in …) - ??%` and
+  `Weekly usage (Resets in …) - ??%`, replacing `??`
   with the consumed percentage when data is available. **25% means 25% used.**
 - Usage refreshes immediately on startup, then every five minutes, including
   while the window is hidden.
+- **Refresh** fetches usage immediately. Manual refresh has a five-second cooldown
+  starting when clicked, and is disabled while a request is in flight. Scheduled
+  five-minute refreshes continue independently.
+- Reset countdowns use the server's `resetsAt` timestamps and tick locally without
+  extra requests. Missing reset times show `unknown`; expired times show `0s`
+  until new data arrives. A countdown reaching zero does not clear consumption.
 - Closing the window with **X** hides it to the Windows system tray. Click the
   tray icon or select **Show usage** to restore it.
 - Select **Exit** from the tray or **App** menu to quit. If the tray is unavailable,
@@ -150,7 +157,7 @@ process communication, timeouts, refresh scheduling, and window/tray behavior.
 Qt tests use an offscreen GUI and a local fake process; they skip when PyQt6 is
 not installed. No coverage threshold is configured.
 
-Validation recorded so far: eleven parsing/state and configuration tests passed; six Qt tests were
+Validation recorded so far: fifteen parsing/state and configuration tests passed; eight Qt tests were
 skipped because PyQt6 was unavailable. Ruff checks have not yet been run
 successfully. Before release, run the full suite and check the actual Windows
 window, close-to-tray, restore, hidden refresh, and Exit behavior. Offscreen tests

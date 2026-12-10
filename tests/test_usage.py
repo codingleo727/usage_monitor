@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime, timezone
 
-from usage_monitor.usage import Usage, UsageError, UsageState, parse_usage
+from usage_monitor.usage import Usage, UsageError, UsageState, parse_usage, reset_countdown
 
 
 def snapshot(five=25, weekly=60):
@@ -58,3 +58,30 @@ class UsageTests(unittest.TestCase):
         state.accept(Usage(30, 65), second)
         self.assertIsNone(state.error)
         self.assertEqual(state.updated_at, second)
+
+
+    def test_reset_timestamps_follow_window_duration(self):
+        data = snapshot()
+        bucket = data["rateLimitsByLimitId"]["codex"]
+        bucket["primary"]["resetsAt"] = 2000000000
+        bucket["secondary"]["resetsAt"] = 1900000000
+        self.assertEqual(parse_usage(data), Usage(25, 60, 1900000000, 2000000000))
+
+    def test_invalid_reset_time_preserves_valid_usage(self):
+        for reset in (None, True, "tomorrow", -1, float("nan"), float("inf"), 10**1000):
+            data = snapshot()
+            data["rateLimitsByLimitId"]["codex"]["primary"]["resetsAt"] = reset
+            self.assertEqual(parse_usage(data), Usage(25, 60))
+
+    def test_reset_countdown_units_and_expiration(self):
+        for remaining, expected in ((90061, "1d 1h 1m"), (3661, "1h 1m"),
+                                    (61, "1m 1s"), (1, "1s"), (0, "0s"), (-1, "0s")):
+            self.assertEqual(reset_countdown(1000 + remaining, 1000), expected)
+        self.assertEqual(reset_countdown(None, 1000), "unknown")
+
+    def test_stale_snapshot_retains_reset_times(self):
+        state = UsageState()
+        state.accept(Usage(25, 60, 1900000000, 2000000000))
+        state.fail("Offline")
+        self.assertEqual(state.usage.five_hour_resets_at, 1900000000)
+        self.assertEqual(state.usage.weekly_resets_at, 2000000000)

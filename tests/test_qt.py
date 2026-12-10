@@ -129,7 +129,7 @@ class QtTests(unittest.TestCase):
             client.failed.emit("Offline")
             self.assertEqual(window.state.updated_at, timestamp)
             self.assertIn("Stale", window.status.text())
-            self.assertEqual(window.labels[0].text(), "5-hour usage - 25%")
+            self.assertEqual(window.labels[0].text(), "5-hour usage (Resets in unknown) - 25%")
             window.close()
             self.assertTrue(window.isVisible())
             window.refresh_timer.timeout.emit()
@@ -161,3 +161,55 @@ class QtTests(unittest.TestCase):
             window.refresh_timer.stop()
             window.tray_check.stop()
             window.hide()
+
+
+    def test_manual_refresh_cooldown_and_inflight_guard(self):
+        with patch.object(QSystemTrayIcon, "isSystemTrayAvailable", return_value=False):
+            client = FakeClient()
+            window = MonitorWindow(client)
+            self.addCleanup(window.deleteLater)
+            QTest.qWait(20)
+            with patch("usage_monitor.app.time.monotonic", return_value=100):
+                window.refresh_button.click()
+                self.assertEqual(client.calls, 2)
+                self.assertFalse(window.refresh_button.isEnabled())
+                window.manual_refresh()
+                self.assertEqual(client.calls, 2)
+            with patch("usage_monitor.app.time.monotonic", return_value=104.99):
+                window.render()
+                self.assertFalse(window.refresh_button.isEnabled())
+            with patch("usage_monitor.app.time.monotonic", return_value=105):
+                client.busy = True
+                window.render()
+                window.manual_refresh()
+                self.assertFalse(window.refresh_button.isEnabled())
+                self.assertEqual(client.calls, 2)
+                client.busy = False
+                client.failed.emit("Offline")
+                self.assertTrue(window.refresh_button.isEnabled())
+                window.refresh_button.click()
+                self.assertEqual(client.calls, 3)
+            window.refresh_timer.stop()
+            window.display_timer.stop()
+            window.tray_check.stop()
+
+    def test_reset_titles_tick_without_fetching(self):
+        with patch.object(QSystemTrayIcon, "isSystemTrayAvailable", return_value=False):
+            client = FakeClient()
+            window = MonitorWindow(client)
+            self.addCleanup(window.deleteLater)
+            with patch("usage_monitor.app.time.time", return_value=1000):
+                client.received.emit(Usage(38, 88, 4660, 91000))
+                self.assertEqual(window.labels[0].text(),
+                                 "5-hour usage (Resets in 1h 1m) - 38%")
+                self.assertEqual(window.labels[1].text(),
+                                 "Weekly usage (Resets in 1d 1h 0m) - 88%")
+            calls = client.calls
+            with patch("usage_monitor.app.time.time", return_value=4661):
+                window.render()
+                self.assertEqual(window.labels[0].text(),
+                                 "5-hour usage (Resets in 0s) - 38%")
+            self.assertEqual(client.calls, calls)
+            window.refresh_timer.stop()
+            window.display_timer.stop()
+            window.tray_check.stop()

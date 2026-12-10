@@ -1,20 +1,23 @@
 """Small Windows window and tray UI."""
 
 import argparse
+import math
 import sys
+import time
 
 from PyQt6.QtCore import QTimer, Qt
 from PyQt6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import (
-    QApplication, QLabel, QMainWindow, QMenu, QProgressBar, QSystemTrayIcon,
+    QApplication, QLabel, QMainWindow, QMenu, QProgressBar, QPushButton, QSystemTrayIcon,
     QVBoxLayout, QWidget,
 )
 
 from .backend import UsageClient
 from .config import WslConfig, add_connection_arguments
-from .usage import UsageState
+from .usage import UsageState, reset_countdown
 
 REFRESH_MS = 5 * 60 * 1000
+MANUAL_COOLDOWN_SECONDS = 5
 
 
 def app_icon():
@@ -38,6 +41,7 @@ class MonitorWindow(QMainWindow):
         self.client = client
         self.state = UsageState()
         self.exiting = False
+        self.refresh_available_at = 0.0
         self.setWindowTitle("Codex Usage")
         self.setWindowIcon(app_icon())
         self.setMinimumWidth(360)
@@ -48,7 +52,7 @@ class MonitorWindow(QMainWindow):
         self.labels = []
         self.bars = []
         for title in ("5-hour", "Weekly"):
-            label = QLabel(f"{title} usage - ??%")
+            label = QLabel(f"{title} usage (Resets in unknown) - ??%")
             bar = QProgressBar()
             bar.setRange(0, 1000)
             bar.setTextVisible(False)
@@ -63,6 +67,9 @@ class MonitorWindow(QMainWindow):
         self.status = QLabel("Waiting for usage…")
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
+        self.refresh_button = QPushButton("Refresh")
+        self.refresh_button.clicked.connect(self.manual_refresh)
+        layout.addWidget(self.refresh_button)
         self.setCentralWidget(content)
 
         self.exit_action = QAction("Exit", self)
@@ -90,6 +97,10 @@ class MonitorWindow(QMainWindow):
         self.tray_check.setInterval(5000)
         self.tray_check.timeout.connect(self._check_tray)
         self.tray_check.start()
+        self.display_timer = QTimer(self)
+        self.display_timer.setInterval(250)
+        self.display_timer.timeout.connect(self.render)
+        self.display_timer.start()
         QTimer.singleShot(0, self.client.refresh)
 
     def _received(self, usage):
@@ -100,13 +111,28 @@ class MonitorWindow(QMainWindow):
         self.state.fail(message)
         self.render()
 
+    def manual_refresh(self):
+        if self.exiting or self.client.busy or time.monotonic() < self.refresh_available_at:
+            return
+        self.refresh_available_at = time.monotonic() + MANUAL_COOLDOWN_SECONDS
+        self.client.refresh()
+        self.render()
+
     def render(self):
+        cooldown = max(0, math.ceil(self.refresh_available_at - time.monotonic()))
+        self.refresh_button.setEnabled(not self.client.busy and cooldown == 0)
+        self.refresh_button.setText(
+            f"Refresh ({cooldown}s)" if cooldown else
+            "Refreshing…" if self.client.busy else "Refresh"
+        )
         if self.state.usage is not None:
-            for label, bar, title, value in zip(
+            for label, bar, title, value, resets_at in zip(
                 self.labels, self.bars, ("5-hour", "Weekly"),
                 (self.state.usage.five_hour, self.state.usage.weekly),
+                (self.state.usage.five_hour_resets_at, self.state.usage.weekly_resets_at),
             ):
-                label.setText(f"{title} usage - {value:g}%")
+                countdown = reset_countdown(resets_at, time.time())
+                label.setText(f"{title} usage (Resets in {countdown}) - {value:g}%")
                 bar.setEnabled(True)
                 bar.setValue(round(value * 10))
                 bar.setAccessibleDescription(f"{value:g}% consumed")
@@ -153,6 +179,7 @@ class MonitorWindow(QMainWindow):
         self.exiting = True
         self.refresh_timer.stop()
         self.tray_check.stop()
+        self.display_timer.stop()
         self.tray.hide()
         self.client.stop()
         QApplication.instance().quit()
